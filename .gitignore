@@ -25,3 +25,6 @@ __pycache__/
 *.aux
 *.log
 *.out
+
+# Other fluff
+docs/
