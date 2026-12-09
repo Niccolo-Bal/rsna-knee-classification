@@ -2,7 +2,7 @@
 
 ## Introduction
 
-
+This project is an ML pipeline for classifying radiology images for the 2026 RSNA radiology competition (Knee Abnormality Detection).
 
 ## Data Overview
 
@@ -10,16 +10,40 @@ The task was to build a model which, given several radiology series, is able to 
 
 The competition dataset consisted of 4,407 training studies knee MRI studies each consisting of ~100 patients including
 a free-text written report and up to 6 different types of scans (by direction and fat sensitive or not) for a total of 570 GB. 
-Of these studies, only 58 have radiologist binary labels for all 12 abnormalities (we call these "gold"). 
+Of these studies, only 58 have radiologist binary labels for all 12 abnormalities (we call these "gold").
+
+About half the studies contained labels on whether it was the patients left or right knees, and most had fewer than 6 full scans
+(some had more, but most lacked non-fluid sensitive)
 
 ## Cleaning + Preprocessing
 
-The bulk of the work for this project came from the preprocessing of 
+
+### Cleaning
+
+A unique part of this challenge was the lack of binary labels on each of the training studies provided.
+
+This task is of course well-suited for LLMs and similar large NLPs. Multiple techniques were tried, ranging from fine-tuning a decision 
+model to running a small swarm of Qwens to check each other's work, but none of them beat naively having frontier models label the data.
+A swarm of Claude Haiku 5.5 models on medium effort were able to attain an 89.7% accuracy on the gold studies, and were then used to
+label the rest of the unlabled data. 
+
+### Preprocessing
+
+The preprocessing of the series consisted of three steps: normalization, flipping, and (for each slice individually) cropping.
+
+The pixel mappings in each series were normalized to reflect their relative brightness from the 99th percentile the brightest pixel, 
+rather than the raw values.
+
+Since the datasets consisted of both left and right knees, it is necessary that one side was flipped such that the model doesn't need
+to learn two different orientations. For this, a simple vision classification model was trained on the ~2,000 studies that had the 
+side labeled, and was able to achieve ~99.7% accuracy.
+
+Lastly, whitespace was cropped out, and the images were resized to 384 x 384 for the core pipeline.
 
 ## Model Architecture
 
 Once the images have been cropped and flipped (and for training data have the affine rotations applied) and the series trimmed, 
-the pipeline follows a familiar pattern. 
+the pipeline follows a relatively simple pattern. 
 
 Every slice (regardless of its series) is vectorized into a 768-dimensional vector. Each series then has a learned bidirectional
 pass on a shared LSTM model which shrinks the vectors into 512 dimensions. Then an attention-weighted average is taken of all the
@@ -33,11 +57,14 @@ In the cases where an entire series is missing, a learned placeholder vector is 
 ### Training
 
 The final training was done in two stages: first the vision model was fine-tuned directly on each slice using a temporary linear head
-which took only a single feature vector and a series-type embedding (such that the head knew what type of scan it was looking at). 
-
-After the fine-tuning, each image was vectorized and the rest of the pipeline was trained to achieve 92.5% accuracy on new data.
+which took only a single feature vector and a series-type embedding (such that the head knew what type of scan it was looking at). After 
+the fine-tuning, each image was vectorized and the rest of the pipeline was trained using 5 folds (each containing equal parts of
+the gold studies).
 
 ## Results
+
+The final model scores 0.924 on the public test set and 0.914 on the private set on Kaggle, and 0.90 on the 58 gold studies. Lateral OA, 
+PF OA and Synovitis each score significantly lower in accuracy (~0.75) than the rest of the labels (all >0.92).
 
 ## Comparisons + Conclusions
 
